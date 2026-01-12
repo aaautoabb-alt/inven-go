@@ -6,47 +6,59 @@ import { LoadingSpinner, ErrorIcon, SearchIcon, RefreshIcon } from './icons';
 interface SheetDataViewerProps {
     title: string;
     area: Area;
-    dataType: 'stock' | 'stock_abb' | 'stock_supcon' | 'equipment' | 'pm_ups' | 'pm_ac450';
+    dataType: 'stock' | 'stock_abb' | 'stock_supcon' | 'equipment' | 'pm_ups' | 'pm_ac450' | 'pm_operator' | 'pm_800xa';
     customScriptUrl?: string;
 }
 
 const DEFAULT_GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbx03kVQ0fRNdbIeE0e9hfhiWAIj4F2iPT25B06WVoZwSZLl60-1ef8ypap3FST8L_F4/exec';
 
-// Helper to parse custom date formats used in PM sheets: "DD/Mon/YYYY HH:mm", "DD/MM/YYYY" or ISO strings
+// Helper to parse custom date formats used in PM sheets: "DD/Mon/YYYY HH:mm", "DD/MM/YYYY", "DD/MM/YY" or ISO strings
 const parseCustomDate = (dateStr: string): number => {
     if (!dateStr || typeof dateStr !== 'string') return 0;
     try {
+        const str = dateStr.trim();
+        if (!str) return 0;
+
         // Handle ISO string format (e.g., 2025-11-26T17:00:00.000Z)
-        if (dateStr.includes('T')) {
-            const d = new Date(dateStr);
+        if (str.includes('T') && str.includes('-')) {
+            const d = new Date(str);
             return isNaN(d.getTime()) ? 0 : d.getTime();
         }
 
-        const dateTimeParts = dateStr.split(' ');
-        const datePart = dateTimeParts[0];
+        const dateTimeParts = str.split(' ');
+        const datePart = dateTimeParts[0]; // "DD/MM/YYYY" or "DD/MM/YY"
         const timePart = dateTimeParts[1] || '00:00';
         
-        const dateParts = datePart.split('/');
+        const separator = datePart.includes('/') ? '/' : (datePart.includes('-') ? '-' : '.');
+        const dateParts = datePart.split(separator);
+        
         if (dateParts.length !== 3) {
-            const d = new Date(dateStr);
+            const d = new Date(str);
             return isNaN(d.getTime()) ? 0 : d.getTime();
         }
 
-        const day = parseInt(dateParts[0], 10);
-        const monStr = dateParts[1];
-        const year = parseInt(dateParts[2], 10);
+        let day = parseInt(dateParts[0], 10);
+        let monStr = dateParts[1];
+        let year = parseInt(dateParts[2], 10);
+
+        // Adjust for YY format (e.g. 24 -> 2024, 25 -> 2025)
+        if (year < 100) {
+            year += 2000;
+        }
 
         const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
         let month = monthNames.findIndex(m => m.toLowerCase() === monStr.toLowerCase());
         
-        // Handle DD/MM/YYYY if Mon part is numeric
+        // Handle numeric month
         if (month === -1) {
             month = parseInt(monStr, 10) - 1;
         }
 
-        const [hours, minutes] = timePart.split(':').map(p => parseInt(p || '0', 10));
+        const timeParts = timePart.split(':');
+        const hours = parseInt(timeParts[0] || '0', 10);
+        const minutes = parseInt(timeParts[1] || '0', 10);
         
-        const d = new Date(year, month, day, hours || 0, minutes || 0);
+        const d = new Date(year, month, day, hours, minutes);
         return isNaN(d.getTime()) ? 0 : d.getTime();
     } catch (e) {
         return 0;
@@ -54,7 +66,7 @@ const parseCustomDate = (dateStr: string): number => {
 };
 
 /**
- * ตรวจสอบว่าเป็นรูปภาพหรือไม่ (รองรับทั้ง Base64 และ URL จาก Google Drive)
+ * ตรวจสอบว่าเป็นรูปภาพหรือไม่
  */
 const checkIfImage = (val: any): boolean => {
     const str = String(val || '').trim();
@@ -63,28 +75,49 @@ const checkIfImage = (val: any): boolean => {
     return false;
 };
 
-// Helper to format value for display, specifically stripping time and handling ISO strings
-const formatDisplayValue = (val: any, header: string): string => {
+// Helper to format value for display
+const formatDisplayValue = (val: any, header: string, isPM: boolean, isAc450: boolean): string => {
     const strVal = String(val || '').trim();
     if (!strVal) return '';
     
-    // หากเป็นลิงก์รูปภาพ ไม่ต้อง format
     if (checkIfImage(strVal)) return strVal;
     
     const lowerHeader = header.toLowerCase();
-    if (lowerHeader === 'date' || lowerHeader === 'วันที่') {
-        // Handle ISO format (e.g., 2025-11-26T17:00:00.000Z)
-        if (strVal.includes('T')) {
-            const datePart = strVal.split('T')[0]; // "2025-11-26"
-            const parts = datePart.split('-');
-            if (parts.length === 3) {
-                // Convert YYYY-MM-DD to DD/MM/YYYY for consistency
-                return `${parts[2]}/${parts[1]}/${parts[0]}`;
-            }
-            return datePart;
+    const isDateField = lowerHeader.includes('date') || lowerHeader.includes('วันที่') || lowerHeader.includes('time');
+
+    if (isDateField) {
+        let displayStr = strVal;
+
+        // แปลง ISO format (ถ้ามี) ให้เป็นรูปแบบ วัน/เดือน/ปี
+        if (strVal.includes('T') && strVal.includes('-')) {
+            try {
+                const dateObj = new Date(strVal);
+                if (!isNaN(dateObj.getTime())) {
+                    const d = String(dateObj.getDate()).padStart(2, '0');
+                    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+                    const y = dateObj.getFullYear();
+                    displayStr = `${d}/${m}/${y}`;
+                    // ถ้าไม่ใช่ AC450 อาจจะแถมเวลาไปด้วย
+                    if (!isAc450) {
+                        const hh = String(dateObj.getHours()).padStart(2, '0');
+                        const mm = String(dateObj.getMinutes()).padStart(2, '0');
+                        displayStr += ` ${hh}:${mm}`;
+                    }
+                    return displayStr;
+                }
+            } catch (e) {}
         }
-        // Handle space separated like "15/05/2024 14:30"
-        return strVal.split(' ')[0];
+        
+        // สำหรับ PM AC450 ตามคำขอ "ให้แสดงแค่ วัน/เดือน/ปี"
+        if (isAc450) {
+            if (displayStr.includes(' ')) {
+                return displayStr.split(' ')[0]; // ตัดเวลาทิ้ง เอาแค่ส่วนวันที่
+            }
+            return displayStr;
+        }
+
+        // สำหรับ PM UPS หรือ View อื่นๆ ถ้ามีเวลาให้คงไว้ หรือจัดการตามความเหมาะสม
+        return displayStr;
     }
     return strVal;
 };
@@ -106,7 +139,8 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
     const isMountedRef = useRef(true);
     const searchInputRef = useRef<HTMLInputElement>(null);
 
-    const isPMView = useMemo(() => dataType === 'pm_ups' || dataType === 'pm_ac450', [dataType]);
+    const isPMView = useMemo(() => dataType.startsWith('pm_'), [dataType]);
+    const isAc450 = useMemo(() => dataType === 'pm_ac450', [dataType]);
     const isStockView = useMemo(() => dataType.includes('stock'), [dataType]);
     const isEquipmentView = useMemo(() => dataType === 'equipment', [dataType]);
     const headerRowCount = useMemo(() => (isPMView ? 1 : (isStockView ? 1 : 4)), [isPMView, isStockView, dataType]);
@@ -151,18 +185,25 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
     }, [fetchData]);
 
     const processedData = useMemo(() => {
-        if (isPMView && data && data.length > 0) {
+        if (!data || data.length === 0) return data;
+        
+        if (isPMView) {
             const headers = data[0];
             const body = data.slice(1);
             
-            // Robust sorting for PM data by the date in column index 1
-            body.sort((a, b) => {
-                const timeA = parseCustomDate(String(a[1] || ''));
-                const timeB = parseCustomDate(String(b[1] || ''));
-                
-                // Sort descending (latest first)
-                return timeB - timeA;
+            // Find date column for sorting
+            const dateColIdx = headers.findIndex(h => {
+                const nh = String(h).toLowerCase();
+                return nh === 'date' || nh === 'วันที่' || nh.includes('date/') || nh === 'time';
             });
+
+            if (dateColIdx !== -1) {
+                body.sort((a, b) => {
+                    const timeA = parseCustomDate(String(a[dateColIdx] || ''));
+                    const timeB = parseCustomDate(String(b[dateColIdx] || ''));
+                    return timeB - timeA; // Descending (Newest first)
+                });
+            }
             return [headers, ...body];
         }
         return data; 
@@ -311,7 +352,7 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-pale-yellow/20 pb-4">
                     <div>
                         <h4 className="text-xl font-black text-pale-yellow uppercase tracking-tight">Record Details</h4>
-                        <p className="text-cream/60 text-xs font-bold">{headers[1] || 'Date'}: {formatDisplayValue(row[1], headers[1] || 'Date') || 'N/A'}</p>
+                        <p className="text-cream/60 text-xs font-bold">{headers[1] || 'Date'}: {formatDisplayValue(row[1], headers[1] || 'Date', isPMView, isAc450) || 'N/A'}</p>
                     </div>
                     <button onClick={() => setViewingPMRow(null)} className="bg-charcoal/50 hover:bg-charcoal text-cream px-6 py-2 rounded-full border border-pale-yellow/30 transition-all font-bold text-sm flex items-center gap-2 group">
                         <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 transform group-hover:-translate-x-1 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
@@ -326,7 +367,7 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
                         if (val === '') return null;
 
                         const isImage = checkIfImage(val);
-                        const displayVal = isImage ? val : formatDisplayValue(val, header);
+                        const displayVal = isImage ? val : formatDisplayValue(val, header, isPMView, isAc450);
 
                         return (
                             <div key={idx} className="bg-charcoal/30 rounded-lg p-4 border border-white/5 flex flex-col gap-1 hover:border-pale-yellow/20 transition-colors shadow-sm">
@@ -435,7 +476,7 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
                                     {row.map((cell, cIdx) => {
                                         const isImage = checkIfImage(cell);
                                         const header = processedData ? processedData[0][cIdx] : '';
-                                        const displayVal = isImage ? cell : formatDisplayValue(cell, header);
+                                        const displayVal = formatDisplayValue(cell, header, isPMView, isAc450);
                                         
                                         return (
                                             <td key={cIdx} className="px-5 py-4 whitespace-nowrap text-xs text-cream/90 border-b border-white/10 relative">

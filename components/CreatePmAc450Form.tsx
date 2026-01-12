@@ -344,6 +344,10 @@ const CreatePmAc450Form: React.FC<CreatePmAc450FormProps> = ({ scriptUrl, onCanc
       }
   };
 
+  /**
+   * บันทึกข้อมูลวันที่ในรูปแบบ เดือน/วัน/ปี (MM/DD/YYYY) ตามคำขอล่าสุด
+   * เพื่อให้ Google Sheets แปลงเป็น Date Object ได้อย่างแม่นยำที่สุด
+   */
   const formatDateForSheet = (isoString: string): string => {
       if (!isoString) return '';
       try {
@@ -352,7 +356,8 @@ const CreatePmAc450Form: React.FC<CreatePmAc450FormProps> = ({ scriptUrl, onCanc
           const day = String(date.getDate()).padStart(2, '0');
           const month = String(date.getMonth() + 1).padStart(2, '0');
           const year = date.getFullYear();
-          return `${day}/${month}/${year}`;
+          // เปลี่ยนรูปแบบเป็น MM/DD/YYYY ตามความต้องการของผู้ใช้
+          return `${month}/${day}/${year}`;
       } catch (e) {
           return isoString;
       }
@@ -387,6 +392,7 @@ const CreatePmAc450Form: React.FC<CreatePmAc450FormProps> = ({ scriptUrl, onCanc
       headers.forEach(header => {
           const value = formData[header];
           const lower = header.toLowerCase();
+          // จัดรูปแบบวันที่เป็น MM/DD/YYYY ก่อนส่งไปที่ Sheet
           formBody.append(header, (lower.includes('date') || lower.includes('time')) && value ? formatDateForSheet(value) : value);
       });
       const res = await fetch(scriptUrl, { method: 'POST', credentials: 'omit', body: formBody });

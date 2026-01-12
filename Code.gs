@@ -68,54 +68,7 @@ function handleRequest(e) {
 }
 
 /**
- * บันทึกข้อมูลลงชีต Record_UPS
- * ระบบจะอ่านหัวตารางจากแถวที่ 1 แล้วนำข้อมูลจากฟอร์มที่มีชื่อตรงกันไปใส่ในคอลัมน์นั้นๆ
- */
-function handleCreatePmUpsEntry(e) {
-  const ss = getSS();
-  const sheet = ss.getSheetByName(CONFIG.SHEET_NAME_PM_UPS);
-  
-  if (!sheet) {
-    return createJsonResponse({ success: false, error: "ไม่พบชีตชื่อ: " + CONFIG.SHEET_NAME_PM_UPS });
-  }
-
-  // 1. อ่านหัวตาราง (Headers) จากแถวที่ 1 ของ Sheet
-  const lastCol = sheet.getLastColumn();
-  if (lastCol < 1) return createJsonResponse({ success: false, error: "ชีตไม่มีหัวตารางในแถวที่ 1" });
-  
-  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
-  const params = e.parameter;
-
-  // 2. สร้างแถวข้อมูลใหม่ (New Row) โดยแมปค่าจาก params ให้ตรงตามลำดับหัวตาราง
-  const newRow = headers.map(header => {
-    const h = String(header || '').trim();
-    if (!h) return "";
-    
-    // ค้นหาค่าจากพารามิเตอร์ที่ส่งมาจาก Web Form
-    // ลองหาแบบ Case-sensitive ก่อน (ตรงตัวเป๊ะ)
-    if (params[h] !== undefined) return params[h];
-    
-    // ถ้าไม่เจอ ลองหาแบบไม่สนตัวเล็ก/ใหญ่ (Case-insensitive)
-    const lowerH = h.toLowerCase();
-    for (let key in params) {
-      if (key.toLowerCase() === lowerH) return params[key];
-    }
-    
-    return ""; // ถ้าไม่พบข้อมูลให้ใส่ค่าว่าง
-  });
-
-  // 3. บันทึกข้อมูลลงท้ายตาราง
-  sheet.appendRow(newRow);
-  
-  return createJsonResponse({ 
-    success: true, 
-    message: "บันทึกข้อมูลลง " + CONFIG.SHEET_NAME_PM_UPS + " เรียบร้อยแล้ว",
-    dataSaved: newRow
-  });
-}
-
-/**
- * ค้นหาข้อมูลตามหัวตาราง (Helper สำหรับ PM AC450)
+ * ค้นหาข้อมูลตามหัวตาราง (Helper)
  */
 function getValueByHeader(header, params) {
   const h = header.trim();
@@ -134,6 +87,8 @@ function handleGetData(e) {
   var sheetName = '';
   
   if (type === 'pm_ac450') sheetName = 'PM AC450 Controller';
+  else if (type === 'pm_operator') sheetName = 'PM Operator Workplace';
+  else if (type === 'pm_800xa') sheetName = 'PM 800xA Server';
   else if (type === 'pm_ups') sheetName = CONFIG.SHEET_NAME_PM_UPS;
   else if (type === 'equipment') {
     if (area === 'Pulp 2') sheetName = 'Pulp 2 Equipment';
@@ -251,14 +206,47 @@ function handleCreateFormEntry(e) {
   return createJsonResponse({ success: true });
 }
 
+function handleCreatePmUpsEntry(e) {
+  const ss = getSS();
+  const sheet = ss.getSheetByName(CONFIG.SHEET_NAME_PM_UPS);
+  if (!sheet) return createJsonResponse({ success: false, error: "Sheet not found" });
+  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  const params = e.parameter;
+  const newRow = headers.map(h => getValueByHeader(h, params));
+  sheet.appendRow(newRow);
+  return createJsonResponse({ success: true });
+}
+
+/**
+ * ฟังก์ชันบันทึกข้อมูล PM AC450 Controller พร้อมจัดรูปแบบวันที่ใน Sheet อัตโนมัติ
+ */
 function handleCreatePmAc450Entry(e) {
   var ss = getSS();
-  var sheet = ss.getSheetByName('PM AC450 Controller');
+  var sheetName = 'PM AC450 Controller';
+  var sheet = ss.getSheetByName(sheetName);
   if (!sheet) return createJsonResponse({ success: false, error: "Sheet not found" });
+  
   var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
   var params = e.parameter;
-  var newRow = headers.map(h => getValueByHeader(h, params));
+  
+  // สร้างข้อมูลแถวใหม่โดยอิงจากพารามิเตอร์ที่ส่งมา
+  var newRow = headers.map(function(h) {
+    return params[h] || "";
+  });
+  
+  // บันทึกแถวข้อมูลลงใน Sheet
   sheet.appendRow(newRow);
+  
+  // ตรวจหาคอลัมน์วันที่เพื่อจัดรูปแบบ (Format) ให้เป็น dd/MM/yyyy อัตโนมัติ
+  var lastRow = sheet.getLastRow();
+  for (var i = 0; i < headers.length; i++) {
+    var hLower = headers[i].toLowerCase().trim();
+    if (hLower === 'date' || hLower === 'วันที่' || hLower.includes('date/')) {
+      // บังคับการจัดรูปแบบช่องวันที่ในแถวที่เพิ่งเพิ่มใหม่ให้เป็น dd/MM/yyyy
+      sheet.getRange(lastRow, i + 1).setNumberFormat('dd/MM/yyyy');
+    }
+  }
+  
   return createJsonResponse({ success: true });
 }
 

@@ -12,13 +12,13 @@ interface HomePageProps {
   onSectionChange: (section: MenuSection) => void;
 }
 
-// URL for PM UPS Data (Updated to the one you provided)
+// URL for PM UPS Data
 const PM_UPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyJyIjAF942lgL3vKvz3NhGnmtsQ-2GHjYBsiOcGDEzk9wvRYD8fqBWTbt_0DvC1y8yzQ/exec'; 
 // URL for PM AC450 Controller Data.
 const PM_AC450_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyIVH1DSxSczYyAQ5D76lvqrc18cnL0RacpLMQyvJLH_UFpjnCMiHqz2D3u3lXbPqP4/exec';
 
 const HomePage: React.FC<HomePageProps> = ({ onNavigate, currentSection, onSectionChange }) => {
-  const [pmView, setPmView] = useState<'pm_ups' | 'pm_ac450' | null>(null);
+  const [pmView, setPmView] = useState<'pm_ups' | 'pm_ac450' | 'pm_operator' | 'pm_800xa' | null>(null);
   const [isCreatingPm, setIsCreatingPm] = useState(false);
   const [isCreatingAc450, setIsCreatingAc450] = useState(false);
 
@@ -38,7 +38,7 @@ const HomePage: React.FC<HomePageProps> = ({ onNavigate, currentSection, onSecti
       onClick={onClick}
       className="bg-teal hover:opacity-90 text-cream font-bold py-4 px-4 rounded-lg shadow-lg transform hover:-translate-y-1 transition-all duration-300 ease-in-out w-full text-center flex flex-col items-center justify-center h-full min-h-[90px]"
     >
-      <span className="text-xl tracking-wide">{label}</span>
+      <span className="text-xl tracking-wide leading-snug">{label}</span>
     </button>
   );
 
@@ -110,6 +110,7 @@ const HomePage: React.FC<HomePageProps> = ({ onNavigate, currentSection, onSecti
   );
 
   const renderPM = () => {
+      // Logic for UPS section
       if (pmView === 'pm_ups') {
           if (isCreatingPm) {
               return (
@@ -157,6 +158,7 @@ const HomePage: React.FC<HomePageProps> = ({ onNavigate, currentSection, onSecti
           );
       }
 
+      // Logic for AC450 section
       if (pmView === 'pm_ac450') {
         if (isCreatingAc450) {
             return (
@@ -204,6 +206,50 @@ const HomePage: React.FC<HomePageProps> = ({ onNavigate, currentSection, onSecti
           );
       }
 
+      // Logic for Operator Workplace section
+      if (pmView === 'pm_operator') {
+          return (
+             <div className="space-y-4">
+                <div className="w-full flex justify-start">
+                    <button onClick={() => setPmView(null)} className="bg-teal hover:opacity-90 text-cream font-bold py-2 px-4 rounded-lg flex items-center transition-colors duration-200">
+                        <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-2" viewBox="0 0 20 20" fill="currentColor">
+                            <path fillRule="evenodd" d="M12.707 5.293a1 1 0 010 1.414L9.414 10l3.293 3.293a1 1 0 01-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z" clipRule="evenodd" />
+                        </svg>
+                        Back
+                    </button>
+                </div>
+                <SheetDataViewer 
+                    title="PM Operator Workplace Data" 
+                    area={Area.PULP2} 
+                    dataType="pm_operator" 
+                    customScriptUrl={PM_AC450_SCRIPT_URL} 
+                />
+             </div>
+          );
+      }
+
+      // Logic for 800xA Server section
+      if (pmView === 'pm_800xa') {
+        return (
+           <div className="space-y-4">
+              <div className="w-full flex justify-start">
+                  <button onClick={() => setPmView(null)} className="bg-teal hover:opacity-90 text-cream font-bold py-2 px-4 rounded-lg flex items-center transition-colors duration-200">
+                      <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-2" viewBox="0 0 20 20" fill="currentColor">
+                          <path fillRule="evenodd" d="M12.707 5.293a1 1 0 010 1.414L9.414 10l3.293 3.293a1 1 0 01-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z" clipRule="evenodd" />
+                      </svg>
+                      Back
+                  </button>
+              </div>
+              <SheetDataViewer 
+                  title="PM 800xA Server Data" 
+                  area={Area.PULP2} 
+                  dataType="pm_800xa" 
+                  customScriptUrl={PM_AC450_SCRIPT_URL} 
+              />
+           </div>
+        );
+    }
+
       return (
           <div className="space-y-2">
               <div className="w-full flex justify-start">
@@ -215,9 +261,11 @@ const HomePage: React.FC<HomePageProps> = ({ onNavigate, currentSection, onSecti
                  </button>
               </div>
               <h2 className="text-2xl font-light text-pale-yellow text-center pb-2">Preventive Maintenance (PM)</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-5xl mx-auto">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 max-w-5xl mx-auto">
                 <AreaSelectButton label="PM UPS" onClick={() => setPmView('pm_ups')} />
                 <AreaSelectButton label="PM AC450 Controller" onClick={() => setPmView('pm_ac450')} />
+                <AreaSelectButton label="PM Operator Workplace" onClick={() => setPmView('pm_operator')} />
+                <AreaSelectButton label="PM 800xA Server" onClick={() => setPmView('pm_800xa')} />
                 <AreaSelectButton label="UPS Analysis" onClick={() => alert("UPS Analysis feature coming soon")} />
               </div>
           </div>
