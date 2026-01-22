@@ -6,27 +6,26 @@ import { LoadingSpinner, ErrorIcon, SearchIcon, RefreshIcon } from './icons';
 interface SheetDataViewerProps {
     title: string;
     area: Area;
-    dataType: 'stock' | 'stock_abb' | 'stock_supcon' | 'equipment' | 'pm_ups' | 'pm_ac450' | 'pm_operator' | 'pm_800xa';
+    dataType: 'stock' | 'stock_abb' | 'stock_supcon' | 'equipment' | 'pm_ups' | 'pm_ac450' | 'pm_operator' | 'pm_server';
     customScriptUrl?: string;
 }
 
 const DEFAULT_GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbx03kVQ0fRNdbIeE0e9hfhiWAIj4F2iPT25B06WVoZwSZLl60-1ef8ypap3FST8L_F4/exec';
 
-// Helper to parse custom date formats used in PM sheets: "DD/Mon/YYYY HH:mm", "DD/MM/YYYY", "DD/MM/YY" or ISO strings
+// Helper to parse custom date formats used in PM sheets
 const parseCustomDate = (dateStr: string): number => {
     if (!dateStr || typeof dateStr !== 'string') return 0;
     try {
         const str = dateStr.trim();
         if (!str) return 0;
 
-        // Handle ISO string format (e.g., 2025-11-26T17:00:00.000Z)
         if (str.includes('T') && str.includes('-')) {
             const d = new Date(str);
             return isNaN(d.getTime()) ? 0 : d.getTime();
         }
 
         const dateTimeParts = str.split(' ');
-        const datePart = dateTimeParts[0]; // "DD/MM/YYYY" or "DD/MM/YY"
+        const datePart = dateTimeParts[0];
         const timePart = dateTimeParts[1] || '00:00';
         
         const separator = datePart.includes('/') ? '/' : (datePart.includes('-') ? '-' : '.');
@@ -41,18 +40,12 @@ const parseCustomDate = (dateStr: string): number => {
         let monStr = dateParts[1];
         let year = parseInt(dateParts[2], 10);
 
-        // Adjust for YY format (e.g. 24 -> 2024, 25 -> 2025)
-        if (year < 100) {
-            year += 2000;
-        }
+        if (year < 100) year += 2000;
 
         const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
         let month = monthNames.findIndex(m => m.toLowerCase() === monStr.toLowerCase());
         
-        // Handle numeric month
-        if (month === -1) {
-            month = parseInt(monStr, 10) - 1;
-        }
+        if (month === -1) month = parseInt(monStr, 10) - 1;
 
         const timeParts = timePart.split(':');
         const hours = parseInt(timeParts[0] || '0', 10);
@@ -65,9 +58,6 @@ const parseCustomDate = (dateStr: string): number => {
     }
 };
 
-/**
- * ตรวจสอบว่าเป็นรูปภาพหรือไม่
- */
 const checkIfImage = (val: any): boolean => {
     const str = String(val || '').trim();
     if (str.startsWith('data:image')) return true;
@@ -75,11 +65,9 @@ const checkIfImage = (val: any): boolean => {
     return false;
 };
 
-// Helper to format value for display
-const formatDisplayValue = (val: any, header: string, isPM: boolean, isAc450: boolean): string => {
+const formatDisplayValue = (val: any, header: string, isPM: boolean, isShortDate: boolean): string => {
     const strVal = String(val || '').trim();
     if (!strVal) return '';
-    
     if (checkIfImage(strVal)) return strVal;
     
     const lowerHeader = header.toLowerCase();
@@ -87,8 +75,6 @@ const formatDisplayValue = (val: any, header: string, isPM: boolean, isAc450: bo
 
     if (isDateField) {
         let displayStr = strVal;
-
-        // แปลง ISO format (ถ้ามี) ให้เป็นรูปแบบ วัน/เดือน/ปี
         if (strVal.includes('T') && strVal.includes('-')) {
             try {
                 const dateObj = new Date(strVal);
@@ -97,8 +83,7 @@ const formatDisplayValue = (val: any, header: string, isPM: boolean, isAc450: bo
                     const m = String(dateObj.getMonth() + 1).padStart(2, '0');
                     const y = dateObj.getFullYear();
                     displayStr = `${d}/${m}/${y}`;
-                    // ถ้าไม่ใช่ AC450 อาจจะแถมเวลาไปด้วย
-                    if (!isAc450) {
+                    if (!isShortDate) {
                         const hh = String(dateObj.getHours()).padStart(2, '0');
                         const mm = String(dateObj.getMinutes()).padStart(2, '0');
                         displayStr += ` ${hh}:${mm}`;
@@ -107,16 +92,8 @@ const formatDisplayValue = (val: any, header: string, isPM: boolean, isAc450: bo
                 }
             } catch (e) {}
         }
-        
-        // สำหรับ PM AC450 ตามคำขอ "ให้แสดงแค่ วัน/เดือน/ปี"
-        if (isAc450) {
-            if (displayStr.includes(' ')) {
-                return displayStr.split(' ')[0]; // ตัดเวลาทิ้ง เอาแค่ส่วนวันที่
-            }
-            return displayStr;
-        }
-
-        // สำหรับ PM UPS หรือ View อื่นๆ ถ้ามีเวลาให้คงไว้ หรือจัดการตามความเหมาะสม
+        // สำหรับชีตที่ต้องการแสดงผลแค่วันที่
+        if (isShortDate && displayStr.includes(' ')) return displayStr.split(' ')[0];
         return displayStr;
     }
     return strVal;
@@ -140,7 +117,8 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
     const searchInputRef = useRef<HTMLInputElement>(null);
 
     const isPMView = useMemo(() => dataType.startsWith('pm_'), [dataType]);
-    const isAc450 = useMemo(() => dataType === 'pm_ac450', [dataType]);
+    // AC450, Operator Workplace และ Server มักต้องการรูปแบบวันที่สั้น (dd/mm/yyyy)
+    const isShortDateView = useMemo(() => dataType === 'pm_ac450' || dataType === 'pm_operator' || dataType === 'pm_server', [dataType]);
     const isStockView = useMemo(() => dataType.includes('stock'), [dataType]);
     const isEquipmentView = useMemo(() => dataType === 'equipment', [dataType]);
     const headerRowCount = useMemo(() => (isPMView ? 1 : (isStockView ? 1 : 4)), [isPMView, isStockView, dataType]);
@@ -179,29 +157,24 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
         setShowSearch(false);
         setViewingCabinetRow(null);
         setViewingPMRow(null);
-        
         const intervalId = setInterval(() => fetchData(false), 60000);
         return () => clearInterval(intervalId);
     }, [fetchData]);
 
     const processedData = useMemo(() => {
         if (!data || data.length === 0) return data;
-        
         if (isPMView) {
             const headers = data[0];
             const body = data.slice(1);
-            
-            // Find date column for sorting
             const dateColIdx = headers.findIndex(h => {
                 const nh = String(h).toLowerCase();
                 return nh === 'date' || nh === 'วันที่' || nh.includes('date/') || nh === 'time';
             });
-
             if (dateColIdx !== -1) {
                 body.sort((a, b) => {
                     const timeA = parseCustomDate(String(a[dateColIdx] || ''));
                     const timeB = parseCustomDate(String(b[dateColIdx] || ''));
-                    return timeB - timeA; // Descending (Newest first)
+                    return timeB - timeA;
                 });
             }
             return [headers, ...body];
@@ -232,20 +205,15 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
     const { areas, cabinets } = useMemo(() => {
         if (!isEquipmentView || !processedData || processedData.length <= headerRowCount) return { areas: [], cabinets: [] };
         const uniqueAreas = new Set<string>();
-        const uniqueCabinets = new Set<string>();
         for (let i = headerRowCount; i < processedData.length; i++) {
             const row = processedData[i];
             if (row[areaIdx]) uniqueAreas.add(String(row[areaIdx]));
-            if (selectedAreaFilter === 'All' || row[areaIdx] === selectedAreaFilter) {
-                if (row[cabIdx]) uniqueCabinets.add(String(row[cabIdx]));
-            }
         }
-        return { areas: ['All', ...Array.from(uniqueAreas).sort()], cabinets: ['All', ...Array.from(uniqueCabinets).sort()] };
-    }, [processedData, isEquipmentView, selectedAreaFilter, areaIdx, cabIdx, headerRowCount]);
+        return { areas: ['All', ...Array.from(uniqueAreas).sort()] };
+    }, [processedData, isEquipmentView, areaIdx, headerRowCount]);
 
     const filteredBodyRows = useMemo(() => {
         let rows = processedData?.slice(headerRowCount) || [];
-        
         if (isStockView && typeColumnIndex !== -1) {
             rows = rows.filter(r => {
                 const val = r[typeColumnIndex] ? String(r[typeColumnIndex]).trim() : '';
@@ -255,12 +223,10 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
                 rows = rows.filter(r => String(r[typeColumnIndex]).trim() === selectedType);
             }
         }
-        
         if (isEquipmentView) {
             if (selectedAreaFilter !== 'All') rows = rows.filter(r => r[areaIdx] === selectedAreaFilter);
             if (selectedCabinet !== 'All') rows = rows.filter(r => r[cabIdx] === selectedCabinet);
         }
-        
         if (searchTerm) {
             const term = searchTerm.toLowerCase();
             rows = rows.filter(r => r.some(c => c && String(c).toLowerCase().includes(term)));
@@ -274,7 +240,6 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
         const h2 = processedData[1]; 
         const h3 = processedData[2]; 
         const h4 = processedData[3];
-
         const getCategory = (idx: number) => {
             if (idx >= 2 && idx <= 18) return 'Control System Accessory';
             if (idx >= 20 && idx <= 28) return 'I/O Card';
@@ -286,7 +251,6 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
             if (idx >= 196 && idx <= 222) return 'PC SERVERS';
             return null;
         };
-
         const groups: Record<string, { name: string, value: string }[]> = {};
         for (let i = 2; i < row.length; i++) {
             const val = String(row[i] || '').trim();
@@ -301,9 +265,7 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
             const name = nameParts.join(' ').trim();
             groups[cat].push({ name: name || `Col ${i+1}`, value: val });
         }
-
         const order = ['Control System Accessory', 'I/O Card', 'Terminal Card', 'Power Supply', 'Communications Card', 'SUPCON', 'PC SERVERS', 'Other'];
-
         return (
             <div className="animate-fadeIn space-y-6">
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-pale-yellow/20 pb-4">
@@ -346,40 +308,30 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
         if (!viewingPMRow || !processedData) return null;
         const headers = processedData[0];
         const row = viewingPMRow;
-
         return (
             <div className="animate-fadeIn space-y-6 pb-12">
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-pale-yellow/20 pb-4">
                     <div>
                         <h4 className="text-xl font-black text-pale-yellow uppercase tracking-tight">Record Details</h4>
-                        <p className="text-cream/60 text-xs font-bold">{headers[1] || 'Date'}: {formatDisplayValue(row[1], headers[1] || 'Date', isPMView, isAc450) || 'N/A'}</p>
+                        <p className="text-cream/60 text-xs font-bold">{headers[1] || 'Date'}: {formatDisplayValue(row[1], headers[1] || 'Date', isPMView, isShortDateView) || 'N/A'}</p>
                     </div>
                     <button onClick={() => setViewingPMRow(null)} className="bg-charcoal/50 hover:bg-charcoal text-cream px-6 py-2 rounded-full border border-pale-yellow/30 transition-all font-bold text-sm flex items-center gap-2 group">
                         <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 transform group-hover:-translate-x-1 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
                         BACK TO LIST
                     </button>
                 </div>
-
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {headers.map((header, idx) => {
-                        const rawVal = row[idx];
-                        const val = String(rawVal || '').trim();
+                        const val = String(row[idx] || '').trim();
                         if (val === '') return null;
-
                         const isImage = checkIfImage(val);
-                        const displayVal = isImage ? val : formatDisplayValue(val, header, isPMView, isAc450);
-
+                        const displayVal = isImage ? val : formatDisplayValue(val, header, isPMView, isShortDateView);
                         return (
                             <div key={idx} className="bg-charcoal/30 rounded-lg p-4 border border-white/5 flex flex-col gap-1 hover:border-pale-yellow/20 transition-colors shadow-sm">
                                 <span className="text-[10px] font-black text-pale-yellow/70 uppercase tracking-widest">{header}</span>
                                 {isImage ? (
                                     <div className="mt-2 rounded-lg overflow-hidden border border-white/10 max-w-sm">
-                                        <img 
-                                            src={val} 
-                                            alt={header} 
-                                            className="w-full h-auto cursor-pointer hover:scale-[1.02] transition-transform duration-300"
-                                            onClick={() => setPreviewImage({ url: val, title: header })}
-                                        />
+                                        <img src={val} alt={header} className="w-full h-auto cursor-pointer hover:scale-[1.02] transition-transform duration-300" onClick={() => setPreviewImage({ url: val, title: header })} />
                                     </div>
                                 ) : (
                                     <span className="text-cream font-medium text-sm break-words leading-relaxed">{displayVal}</span>
@@ -468,16 +420,11 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
                         </thead>
                         <tbody className="divide-y divide-white/20">
                             {filteredBodyRows.length > 0 ? filteredBodyRows.map((row, rIdx) => (
-                                <tr 
-                                    key={rIdx} 
-                                    className={`hover:bg-charcoal/40 transition-colors ${isPMView ? 'cursor-pointer group' : ''}`}
-                                    onClick={isPMView ? () => setViewingPMRow(row) : undefined}
-                                >
+                                <tr key={rIdx} className={`hover:bg-charcoal/40 transition-colors ${isPMView ? 'cursor-pointer group' : ''}`} onClick={isPMView ? () => setViewingPMRow(row) : undefined}>
                                     {row.map((cell, cIdx) => {
                                         const isImage = checkIfImage(cell);
                                         const header = processedData ? processedData[0][cIdx] : '';
-                                        const displayVal = formatDisplayValue(cell, header, isPMView, isAc450);
-                                        
+                                        const displayVal = formatDisplayValue(cell, header, isPMView, isShortDateView);
                                         return (
                                             <td key={cIdx} className="px-5 py-4 whitespace-nowrap text-xs text-cream/90 border-b border-white/10 relative">
                                                 {isImage ? (
@@ -501,7 +448,6 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
                     </table>
                 </div>
             )}
-
             {previewImage && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/90 backdrop-blur-md" onClick={() => setPreviewImage(null)}>
                     <div className="relative max-w-4xl w-full" onClick={e => e.stopPropagation()}>
